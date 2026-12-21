@@ -7,7 +7,7 @@
         <field name="inherit_id" ref="base.view_users_form_simple_modif"/>
         <field name="arch" type="xml">
             <xpath expr="//button[@name='api_key_wizard'][last()]" position="after">
-                <button name="%(datlay_connector.action_datlay_connect_me)d" type="action" string="Connect me to Datlay" class="btn btn-secondary h-100 ms-2"/>
+                <button name="%(datlay_connector.action_datlay_connect_me)d" type="action" string="Connect me to Datlay" class="btn btn-secondary h-100 ml-2"/>
             </xpath>
         </field>
     </record>
