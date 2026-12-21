@@ -1,6 +1,6 @@
 # Datlay Connector
 
-Connects an Odoo database to [Datlay](https://datlay.com), by a-systems. Odoo 17.0, 19.0 and 20.0 (one branch each). On 20.0 it installs Discuss Tracking
+Connects an Odoo database to [Datlay](https://datlay.com), by a-systems. Odoo 14.0 to 20.0 (one branch each). On 20.0 it installs Discuss Tracking
 (`mail_tracking`) with itself: Odoo 20 keeps the status history only with it, so Datlay reads the history from the day it is
 installed.
 
