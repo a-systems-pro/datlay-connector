@@ -1,4 +1,4 @@
-from odoo import Command, api, models
+from odoo import api, models
 
 
 class ResCompany(models.Model):
@@ -10,5 +10,5 @@ class ResCompany(models.Model):
         companies = super().create(vals_list)
         readers = self.env["datlay.connector"]._reader_users()
         if readers:
-            readers.sudo().write({"company_ids": [Command.link(c.id) for c in companies]})
+            readers.sudo().write({"company_ids": [(4, c.id) for c in companies]})
         return companies

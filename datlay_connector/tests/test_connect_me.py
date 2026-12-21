@@ -1,4 +1,4 @@
-"""DT-618 618a3 (spec 329 D13, D14) on Odoo 17.0: "Connect me to Datlay". Any internal user links their own sign-in:
+"""DT-618 618a3 (spec 329 D13, D14) on Odoo 14.0: "Connect me to Datlay". Any internal user links their own sign-in:
 the code they started in Datlay first, the Datlay person shown (a warning when it is not them), a key of their own made
 as the user behind Odoo's identity check and posted with the code once the transaction commits; Datlay's answer kept
 or the key deleted; the company's connection and a person's keys never delete each other's; Datlay revokes a person's
@@ -108,7 +108,7 @@ class TestConnectMe(TransactionCase):
         self.assertEqual(payload["url"], "https://odoo.example.com")
         self.assertNotIn("renewSecret", payload)
         self.assertEqual((wizard.step, wizard.outcome), ("done", "linked"))
-        # Odoo 17 keeps no expiry on a key
+        # Odoo 14 keeps no expiry on a key
         self.assertIsNone(payload["expires"])
 
     def test_06_a_refused_key_is_deleted_and_the_words_shown(self):
@@ -172,5 +172,6 @@ class TestConnectMe(TransactionCase):
 
     def test_11_the_button_stands_beside_odoos_own_in_preferences(self):
         view_id = self.env.ref("base.view_users_form_simple_modif").id
-        arch = self.env["res.users"].with_user(self.clerk).get_views([(view_id, "form")])["views"]["form"]["arch"]
+        # to 15 a view is read by fields_view_get (get_views from 16)
+        arch = self.env["res.users"].with_user(self.clerk).fields_view_get(view_id=view_id, view_type="form")["arch"]
         self.assertIn("Connect me to Datlay", arch)
