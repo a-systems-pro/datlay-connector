@@ -8,6 +8,8 @@
         <field name="code">model._cron_sync_reader()</field>
         <field name="interval_number">1</field>
         <field name="interval_type">days</field>
+        <!-- to 17 a job runs this many times, 1 by default: -1 is every day -->
+        <field name="numbercall">-1</field>
         <field name="active" eval="True"/>
     </record>
 </odoo>
