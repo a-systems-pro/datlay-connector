@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- DT-618 618a3: beside Odoo's own API key button in the person's Preferences, Account Security -->
+    <record id="view_users_form_simple_modif_datlay" model="ir.ui.view">
+        <field name="name">res.users.preferences.datlay</field>
+        <field name="model">res.users</field>
+        <field name="inherit_id" ref="base.view_users_form_simple_modif"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='api_key_wizard'][last()]" position="after">
+                <button name="%(datlay_connector.action_datlay_connect_me)d" type="action" string="Connect me to Datlay" class="btn btn-secondary h-100 ms-2"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>
