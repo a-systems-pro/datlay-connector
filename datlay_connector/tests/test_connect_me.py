@@ -172,5 +172,6 @@ class TestConnectMe(TransactionCase):
 
     def test_11_the_button_stands_beside_odoos_own_in_preferences(self):
         view_id = self.env.ref("base.view_users_form_simple_modif").id
-        arch = self.env["res.users"].with_user(self.clerk).get_views([(view_id, "form")])["views"]["form"]["arch"]
+        # to 15 a view is read by fields_view_get (get_views from 16)
+        arch = self.env["res.users"].with_user(self.clerk).fields_view_get(view_id=view_id, view_type="form")["arch"]
         self.assertIn("Connect me to Datlay", arch)
