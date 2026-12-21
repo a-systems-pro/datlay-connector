@@ -35,7 +35,7 @@ LINES = ("sale.order.line", "purchase.order.line", "account.move.line")
 NAMES = ("crm.lost.reason", "utm.source", "crm.team", "helpdesk.team")
 #: spec 465 D3: the deadlines and the facts beside them, on documents the reader already reads
 DEADLINE_FIELDS = {
-    "crm.lead": ("date_deadline", "probability", "source_id", "team_id", "lost_reason"),
+    "crm.lead": ("date_deadline", "probability", "source_id", "team_id", "lost_reason_id"),
     "sale.order": ("validity_date", "commitment_date", "delivery_status", "invoice_status", "source_id", "team_id"),
     "purchase.order": ("date_planned", "receipt_status", "invoice_status"),
     "account.move": ("invoice_date_due",),
@@ -46,7 +46,7 @@ DEADLINE_FIELDS = {
 WITH_INVENTORY = ("delivery_status", "receipt_status")
 #: spec 465 D14: a component move and the purchase line it waits on (to 18: and 453c's links), ids and numbers only
 MOVE_FIELDS = (
-    "raw_material_production_id", "product_id", "product_uom_qty", "quantity_done", "state", "created_purchase_line_ids",
+    "raw_material_production_id", "product_id", "product_uom_qty", "quantity_done", "state", "created_purchase_line_id",
     "created_production_id", "group_id",
 )
 PURCHASE_LINE_FIELDS = ("product_id", "product_qty", "qty_received", "date_planned", "state")
@@ -684,11 +684,14 @@ class TestDatlayConnector(TransactionCase):
     # -------------------------------------------------------------- spec 465b: the deadlines are read
 
     def _reads_as_the_administrator(self, reader, records, names):
-        """the reader reads these fields of these records, ids only (``load=None``), as the administrator does"""
+        """the reader reads these fields of these records, ids only (``load=None``), as the administrator does, by id.
+        A search, then a read: to 16 a journal item's ``search_read`` takes no ``load``"""
         domain = [("id", "in", records.ids)]
-        mine = self.env[records._name].with_user(reader).search_read(domain, list(names), load=None)
-        self.assertEqual(mine, records.search_read(domain, list(names), load=None), records._name)
-        self.assertEqual(sorted(row["id"] for row in mine), sorted(records.ids), records._name)
+        Model = self.env[records._name].with_user(reader)
+        mine = sorted(Model.browse(Model.search(domain).ids).read(list(names), load=None), key=lambda row: row["id"])
+        theirs = sorted(records.browse(records.search(domain).ids).read(list(names), load=None), key=lambda row: row["id"])
+        self.assertEqual(mine, theirs, records._name)
+        self.assertEqual([row["id"] for row in mine], sorted(records.ids), records._name)
         return mine
 
     def test_70_the_reader_reads_the_names_of_reasons_sources_and_teams(self):
@@ -767,11 +770,11 @@ class TestDatlayConnector(TransactionCase):
                 "probability": 40,
                 "source_id": self.env["utm.source"].create({"name": "Datlay fair"}).id,
                 "team_id": self.env["crm.team"].create({"name": "Datlay north"}).id,
-                "lost_reason": self.env["crm.lost.reason"].create({"name": "Datlay too dear"}).id,
+                "lost_reason_id": self.env["crm.lost.reason"].create({"name": "Datlay too dear"}).id,
             })
             (row,) = self._reads_as_the_administrator(reader, lead, DEADLINE_FIELDS["crm.lead"])
             self.assertEqual(str(row["date_deadline"]), "2026-12-01")
-            self.assertEqual((row["source_id"], row["team_id"], row["lost_reason"]), (lead.source_id.id, lead.team_id.id, lead.lost_reason.id))
+            self.assertEqual((row["source_id"], row["team_id"], row["lost_reason_id"]), (lead.source_id.id, lead.team_id.id, lead.lost_reason_id.id))
         if "sale.order" in self.env:
             order = self.env["sale.order"].create({
                 "partner_id": partner.id,
@@ -805,7 +808,7 @@ class TestDatlayConnector(TransactionCase):
     def test_73_the_reader_reads_the_purchase_behind_a_waiting_mo(self):
         """Spec 465 D14 (Alex 11-11): an MO's component move, its product as an id, its quantities and state, and the
         purchase line it was bought by, with that line's product id, quantities, expected arrival and state"""
-        if "mrp.production" not in self.env or "created_purchase_line_ids" not in self.env["stock.move"]._fields:
+        if "mrp.production" not in self.env or "created_purchase_line_id" not in self.env["stock.move"]._fields:
             self.skipTest("manufacturing or purchases with inventory is not installed")
         reader = self._reader()
         table = self.env["product.product"].create({"name": "Table", "type": "consu"})
@@ -826,7 +829,7 @@ class TestDatlayConnector(TransactionCase):
             "location_id": mo.location_src_id.id,
             "location_dest_id": mo.production_location_id.id,
             "raw_material_production_id": mo.id,
-            "created_purchase_line_ids": [Command.set(line.ids)],
+            "created_purchase_line_id": line.id,
         })
         moves = self.env["stock.move"].with_user(reader)
         self.assertFalse(moves.check_access_rights("write", raise_exception=False))
@@ -834,7 +837,7 @@ class TestDatlayConnector(TransactionCase):
         self.assertEqual(row["id"], move.id)
         # the product as an id, never its name
         self.assertEqual(row["product_id"], leg.id)
-        self.assertEqual((row["raw_material_production_id"], row["created_purchase_line_ids"]), (mo.id, line.ids))
+        self.assertEqual((row["raw_material_production_id"], row["created_purchase_line_id"]), (mo.id, line.id))
         self.assertEqual((row["product_uom_qty"], row["quantity_done"], row["state"]), (4, 0, move.state))
         lines = self.env["purchase.order.line"].with_user(reader)
         self.assertFalse(lines.check_access_rights("write", raise_exception=False))
