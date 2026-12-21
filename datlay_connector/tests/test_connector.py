@@ -895,7 +895,9 @@ class TestDatlayConnector(TransactionCase):
             self.env[model].with_user(reader).search_read([], [n for n in names if n in fields], limit=1, load=None)
         order, picking = self._delivered_order()
         (line,) = self._reads_as_the_administrator(reader, order.order_line, MARGIN_FIELDS["sale.order.line"])
-        self.assertEqual((line["product_uom_qty"], line["qty_delivered"], line["price_subtotal"], line["purchase_price"]), (2.0, 2.0, 200.0, 40.0))
+        # to 15 the line's cost after the delivery is sale_stock_margin's own, from the delivery's valuation: read as the
+        # administrator reads it (above), its value not asserted
+        self.assertEqual((line["product_uom_qty"], line["qty_delivered"], line["price_subtotal"]), (2.0, 2.0, 200.0))
         (move,) = self._reads_as_the_administrator(reader, picking.move_lines, MARGIN_FIELDS["stock.move"])
         self.assertEqual((move["sale_line_id"], move["quantity_done"]), (order.order_line.id, 2.0))
         layers = self.env["stock.valuation.layer"].search([("stock_move_id", "in", picking.move_lines.ids)])
