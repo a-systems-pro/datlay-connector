@@ -37,7 +37,7 @@ RENEW_TIMEOUT = 60
 #: D3, spec 9.6: Datlay reads the key's expiry by this name
 KEY_NAME = "Datlay"
 READER_LOGIN = "datlay.reader"
-#: the Datlay reader's key lives within its group's duration from 18; Odoo 17 keeps no expiry
+#: the Datlay reader's key lives within its group's duration from 18; Odoo 16 keeps no expiry
 READER_KEY_DAYS = 90
 #: 618a3: a person's own key lives as long as Odoo lets the person keep one they make (their groups' longest duration,
 #: 90 days for an internal user from 18), never longer than this
@@ -129,9 +129,9 @@ READER_RULES = {
     "mail.message": [("model", "in", list(HISTORY_OF)), ("tracking_value_ids", "!=", False)],
     "mail.tracking.value": [
         ("mail_message_id.model", "in", list(HISTORY_OF)),
-        ("field_id.name", "in", list(STATUS_FIELDS)),
+        ("field.name", "in", list(STATUS_FIELDS)),
         # 329 §9 item 20: a tracked value is read only through a message the reader may read, so never of a document
-        # it cannot read (a payroll entry, a private task); a rule of 17 is evaluated as superuser and cannot ask the
+        # it cannot read (a payroll entry, a private task); a rule of 16 is evaluated as superuser and cannot ask the
         # document, so this searched field does it with the reader's rights (models/mail_tracking_value.py)
         ("datlay_message_readable", "=", True),
     ],
@@ -191,7 +191,7 @@ def _post(path, payload, timeout=TIMEOUT):
     req = urlrequest.Request(
         url=DATLAY_CONNECT + path,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "User-Agent": "datlay_connector/17.0 (Odoo module)"},
+        headers={"Content-Type": "application/json", "User-Agent": "datlay_connector/16.0 (Odoo module)"},
         method="POST",
     )
     try:
@@ -289,7 +289,7 @@ class DatlayConnector(models.Model):
 
     @api.model
     def _generate_key(self, user, expiry):
-        # Odoo 17: (scope, name); a key has no expiry before 18
+        # Odoo 16: (scope, name); a key has no expiry before 18
         keys = self.env["res.users.apikeys"].with_user(user).sudo()
         return keys._generate("rpc", KEY_NAME)
 
@@ -581,7 +581,7 @@ class DatlayConnector(models.Model):
             raise AccessError(_("Only an internal user connects themselves to Datlay."))
         base_url = self._base_url()
         expiry = self._person_key_expiry(user)
-        # Odoo 17 keeps no expiry: its keys live until deleted
+        # Odoo 16 keeps no expiry: its keys live until deleted
         key = self.env["res.users.apikeys"]._generate("rpc", KEY_NAME)
         row = self.env["res.users.apikeys"].sudo().search([("user_id", "=", user.id), ("name", "=", KEY_NAME)], order="id desc", limit=1)
         self.env["datlay.connector.key"].sudo().create({"apikey_id": row.id, "user_id": user.id, "kind": "person", "tenant": tenant})
