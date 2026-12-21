@@ -684,11 +684,14 @@ class TestDatlayConnector(TransactionCase):
     # -------------------------------------------------------------- spec 465b: the deadlines are read
 
     def _reads_as_the_administrator(self, reader, records, names):
-        """the reader reads these fields of these records, ids only (``load=None``), as the administrator does"""
+        """the reader reads these fields of these records, ids only (``load=None``), as the administrator does, by id.
+        A search, then a read: to 16 a journal item's ``search_read`` takes no ``load``"""
         domain = [("id", "in", records.ids)]
-        mine = self.env[records._name].with_user(reader).search_read(domain, list(names), load=None)
-        self.assertEqual(mine, records.search_read(domain, list(names), load=None), records._name)
-        self.assertEqual(sorted(row["id"] for row in mine), sorted(records.ids), records._name)
+        Model = self.env[records._name].with_user(reader)
+        mine = sorted(Model.browse(Model.search(domain).ids).read(list(names), load=None), key=lambda row: row["id"])
+        theirs = sorted(records.browse(records.search(domain).ids).read(list(names), load=None), key=lambda row: row["id"])
+        self.assertEqual(mine, theirs, records._name)
+        self.assertEqual([row["id"] for row in mine], sorted(records.ids), records._name)
         return mine
 
     def test_70_the_reader_reads_the_names_of_reasons_sources_and_teams(self):
