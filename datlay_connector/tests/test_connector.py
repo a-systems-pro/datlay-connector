@@ -555,8 +555,8 @@ class TestDatlayConnector(TransactionCase):
         if "account.analytic.line" not in self.env:
             self.skipTest("analytic accounting is not installed")
         reader = self._reader()
-        plan = self.env["account.analytic.plan"].create({"name": "Datlay test plan"})
-        account = self.env["account.analytic.account"].create({"name": "Datlay test", "plan_id": plan.id})
+        # to 15 an analytic account has no plan
+        account = self.env["account.analytic.account"].create({"name": "Datlay test"})
         line = self.env["account.analytic.line"].create({"name": "Two hours", "account_id": account.id, "unit_amount": 2})
         try:
             found = self.env["account.analytic.line"].with_user(reader).search([("id", "=", line.id)])
@@ -875,7 +875,7 @@ class TestDatlayConnector(TransactionCase):
         })
         order.action_confirm()
         picking = order.picking_ids
-        for move in picking.move_ids:
+        for move in picking.move_lines:
             move.quantity_done = move.product_uom_qty
         picking._action_done()
         return order, picking
@@ -896,9 +896,9 @@ class TestDatlayConnector(TransactionCase):
         order, picking = self._delivered_order()
         (line,) = self._reads_as_the_administrator(reader, order.order_line, MARGIN_FIELDS["sale.order.line"])
         self.assertEqual((line["product_uom_qty"], line["qty_delivered"], line["price_subtotal"], line["purchase_price"]), (2.0, 2.0, 200.0, 40.0))
-        (move,) = self._reads_as_the_administrator(reader, picking.move_ids, MARGIN_FIELDS["stock.move"])
+        (move,) = self._reads_as_the_administrator(reader, picking.move_lines, MARGIN_FIELDS["stock.move"])
         self.assertEqual((move["sale_line_id"], move["quantity_done"]), (order.order_line.id, 2.0))
-        layers = self.env["stock.valuation.layer"].search([("stock_move_id", "in", picking.move_ids.ids)])
+        layers = self.env["stock.valuation.layer"].search([("stock_move_id", "in", picking.move_lines.ids)])
         self.assertTrue(layers)
         rows = self._reads_as_the_administrator(reader, layers, MARGIN_FIELDS["stock.valuation.layer"])
         self.assertEqual(sum(r["value"] for r in rows), -80.0)
@@ -968,8 +968,9 @@ class TestDatlayConnector(TransactionCase):
         rows = self._reads_as_the_administrator(reader, invoice.line_ids, ["account_id", "balance", "date", "parent_state", "write_date"])
         self.assertTrue(all(r["parent_state"] == "posted" for r in rows))
         self.assertAlmostEqual(sum(r["balance"] for r in rows), 0.0, places=2)
-        accounts = self._reads_as_the_administrator(reader, invoice.line_ids.account_id, ["code", "name", "account_type"])
-        self.assertIn("income", {a["account_type"] for a in accounts})
+        # to 15 an account's kind is its type's internal group (account_type from 16)
+        accounts = self._reads_as_the_administrator(reader, invoice.line_ids.account_id, ["code", "name", "user_type_id", "internal_group"])
+        self.assertIn("income", {a["internal_group"] for a in accounts})
 
     # -------------------------------------------------------------- spec 481 P4: the warehouse is read
 
@@ -992,7 +993,7 @@ class TestDatlayConnector(TransactionCase):
             self._as_committed()
             batch.action_confirm()
             self._as_committed()
-        for move in picking.move_ids:
+        for move in picking.move_lines:
             move.quantity_done = move.product_uom_qty
         picking._action_done()
         self._as_committed()
