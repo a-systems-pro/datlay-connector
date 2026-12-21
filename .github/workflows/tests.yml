@@ -87,6 +87,8 @@ jobs:
         run: |
           sed -e 's/^psycopg2==/psycopg2-binary==/' -e '/^python-ldap/d' odoo/requirements.txt > requirements.txt
           pip install --quiet -r requirements.txt
+          # Odoo to 16 imports pkg_resources, which Python 3.12 no longer brings with setuptools
+          pip install --quiet "setuptools<81"
 
       - name: Install the module and run its tests
         run: |
