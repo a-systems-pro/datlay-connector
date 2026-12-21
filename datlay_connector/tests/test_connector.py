@@ -88,6 +88,8 @@ MAY_LACK = ("discount", "posx", "posy", "posz")
 MIGRATION_P4 = "17.0.1.5.0"
 #: the version whose end migration keeps the reader's history to messages it may read (329 §9 item 20)
 MIGRATION_HISTORY = "17.0.1.6.0"
+#: the version whose end migration keeps the daily sync running (329 D3)
+MIGRATION_CRON = "17.0.1.8.0"
 #: status changes enough to pass Odoo 20's 10,000 messages (``MAX_SEARCH_LIMIT``, which 17 and 19 do not have)
 MANY = 10_100
 
@@ -1096,3 +1098,18 @@ class TestDatlayConnector(TransactionCase):
         self.env.invalidate_all()
         self.assertIn("datlay_message_readable", rule.domain_force)
         self.assertFalse(Tracking.search([("id", "=", value.id)]))
+
+    def test_86_the_daily_sync_runs_every_day_and_an_update_wakes_a_spent_one(self):
+        """329 D3: the reader's rights follow an app installed later every day, not once: to 17 a job without a number of
+        calls runs once, so the module's job has no limit, and the end migration of MIGRATION_CRON wakes a job that
+        spent its one call (the record is noupdate)"""
+        cron = self.env.ref("datlay_connector.cron_sync_reader")
+        self.assertEqual((cron.numbercall, cron.active), (-1, True))
+        cron.write({"numbercall": 0, "active": False})
+        root = os.path.dirname(os.path.dirname(os.path.abspath(dc.__file__)))
+        spec = importlib.util.spec_from_file_location("datlay_end_migrate_cron", os.path.join(root, "migrations", MIGRATION_CRON, "end-migrate.py"))
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        script.migrate(self.env.cr, "17.0.1.7.0")
+        self.env.invalidate_all()
+        self.assertEqual((cron.numbercall, cron.active), (-1, True))
