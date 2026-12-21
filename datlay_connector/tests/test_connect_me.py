@@ -21,7 +21,8 @@ class TestConnectMe(TransactionCase):
     def setUp(self):
         super().setUp()
         self.env["ir.config_parameter"].sudo().set_str("web.base.url", "https://odoo.example.com")
-        self.clerk = new_test_user(self.env, login="olena@acme.example", email="olena@acme.example", groups="base.group_user")
+        # 20: an employee of the regular tier keeps a key they make 90 days; a light user (Role / User alone) 1 day
+        self.clerk = new_test_user(self.env, login="olena@acme.example", email="olena@acme.example", groups="base.group_user,base.group_user_regular")
         self.posts = []
         self.lookup = {"for": "person", "tenant": "Acme", "owner": "olena@acme.example", "person": "olena@acme.example", "system": "Acme Odoo"}
         self.register = (201, {"state": "live"})
@@ -114,6 +115,19 @@ class TestConnectMe(TransactionCase):
         expiry = key.expiration_date
         self.assertTrue(fields.Datetime.now() + timedelta(days=89) < expiry <= fields.Datetime.now() + timedelta(days=90))
         self.assertTrue(payload["expires"].startswith(fields.Datetime.to_string(expiry).replace(" ", "T")))
+
+    def test_05b_a_light_users_key_lives_as_long_as_odoo_lets_them_keep_one(self):
+        """20: Odoo lets a light user (Role / User alone, no regular tier) keep a key they make one day; the person's key
+        follows Odoo's rule, never longer, and Datlay is told when it ends"""
+        light = new_test_user(self.env, login="lev@acme.example", email="lev@acme.example", groups="base.group_user")
+        self.lookup = dict(self.lookup, owner="lev@acme.example", person="lev@acme.example")
+        self._wizard(light)._connect()
+        (key,) = self._mine(light)
+        self.assertTrue(fields.Datetime.now() < key.expiration_date <= fields.Datetime.now() + timedelta(days=1))
+        self._deliver()
+        path, payload = self.posts[-1]
+        self.assertEqual((path, payload["login"]), ("/datlay/odoo/connect/register", "lev@acme.example"))
+        self.assertTrue(payload["expires"].startswith(fields.Datetime.to_string(key.expiration_date).replace(" ", "T")))
 
     def test_06_a_refused_key_is_deleted_and_the_words_shown(self):
         self.register = (409, {"error": "Another person already signed in with that account.", "refusal": "held"})
