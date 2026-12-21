@@ -8,7 +8,10 @@ What the module does in this Odoo, and nothing else:
   sign-in meets a key that exists;
 - renews the key in one click, proved to Datlay by a renewal secret it keeps since connecting;
 - deletes the keys it issued (the previous one when it issues a new one, every one on uninstall) and tells
-  Datlay's reader which users hold an API key it did not issue.
+  Datlay's reader which users hold an API key it did not issue;
+- lets any internal user connect themselves ("Connect me to Datlay", DT-618 618a3): a key of their own, made after
+  Odoo's identity check as Odoo's own "New API Key" makes it, posted with the code they started in Datlay, and deleted
+  when Datlay revokes their link (asked with that key).
 
 It holds none of the company's data and calls no address but Datlay's.
 """
@@ -22,6 +25,7 @@ from urllib import request as urlrequest
 from urllib.error import HTTPError, URLError
 
 from odoo import SUPERUSER_ID, Command, _, api, fields, models
+from odoo.addons.base.models.res_users import INDEX_SIZE, KEY_CRYPT_CONTEXT
 from odoo.exceptions import AccessError, UserError
 from odoo.fields import Domain
 
@@ -38,6 +42,9 @@ READER_LOGIN = "datlay.reader"
 READER_GROUP = "datlay_connector.group_reader"
 #: the Datlay reader's key lives within its group's duration (18 and later)
 READER_KEY_DAYS = 90
+#: 618a3: a person's own key lives as long as Odoo lets the person keep one they make (their groups' longest duration,
+#: 90 days for an internal user from 18), never longer than this
+PERSON_KEY_DAYS = 90
 
 #: spec 329 D5 and 9.4: what the Datlay reader reads, the same list as Datlay's own (``domains.ts``)
 READ_MODELS = (
@@ -219,6 +226,10 @@ class DatlayConnectorKey(models.Model):
     # a key its user deletes in Preferences takes this row with it
     apikey_id = fields.Many2one("res.users.apikeys", required=True, index=True, ondelete="cascade")
     user_id = fields.Many2one("res.users", required=True, ondelete="cascade")
+    #: 618a3: the company's connection (an administrator's key or the reader's), or a person's own link
+    kind = fields.Selection([("company", "The company's connection"), ("person", "A person's own sign-in")], default="company", required=True)
+    #: 618a3: a person's key, by the Datlay account it went to (the lookup's name), so connecting again replaces only it
+    tenant = fields.Char()
 
 
 class DatlayConnector(models.Model):
@@ -300,13 +311,16 @@ class DatlayConnector(models.Model):
         row = self.env["res.users.apikeys"].sudo().search(
             [("user_id", "=", user.id), ("name", "=", KEY_NAME)], order="id desc", limit=1
         )
-        self.env["datlay.connector.key"].sudo().create({"apikey_id": row.id, "user_id": user.id})
+        self.env["datlay.connector.key"].sudo().create({"apikey_id": row.id, "user_id": user.id, "kind": "company"})
         return key, row.id, expiry
 
     @api.model
-    def _drop_keys(self, keep=(), only=None):
-        """Deletes the keys the module issued: all but those in ``keep``, or ``only`` these."""
+    def _drop_keys(self, keep=(), only=None, kind="company"):
+        """Deletes the keys the module issued: all of ``kind`` but those in ``keep``, or ``only`` these (``kind`` None:
+        every key it issued, on uninstall). The company's connection never deletes a person's own key (618a3)."""
         domain = [("apikey_id", "in", list(only))] if only is not None else [("apikey_id", "not in", list(keep))]
+        if kind is not None and only is None:
+            domain.append(("kind", "=", kind))
         issued = self.env["datlay.connector.key"].sudo().search(domain)
         keys = issued.mapped("apikey_id").exists()
         if keys:
@@ -411,10 +425,22 @@ class DatlayConnector(models.Model):
     # ------------------------------------------------------------------ connecting
 
     @api.model
-    def _lookup(self, code):
-        """T12: what a code belongs to, asked before anything is made here."""
+    def _lookup(self, code, kind="company"):
+        """T12: what a code belongs to, asked before anything is made here. A company's code connects the company, a
+        person's links that person (618a3); each wizard refuses the other's, in words. A stand before 618a3 names no kind:
+        its codes are the company's."""
         status, answer = _post("/datlay/odoo/connect/lookup", {"code": code})
         if status == 200 and answer.get("tenant"):
+            found = answer.get("for") or "company"
+            if found != kind and kind == "company":
+                raise UserError(_(
+                    "This code links one person's own sign-in to Datlay: that person pastes it in their Preferences, "
+                    "Account Security, \"Connect me to Datlay\"."
+                ))
+            if found != kind:
+                raise UserError(_(
+                    "This code connects the whole company to Datlay: an administrator types it in Settings, Datlay."
+                ))
             return answer
         if status == 404:
             raise UserError(_("Datlay does not know this code: it was used, it expired, or it was typed wrong. Start again in Datlay for a new one."))
@@ -504,6 +530,13 @@ class DatlayConnector(models.Model):
 
     def _deliver(self, path, payload, what, extra):
         """The post sent and what Datlay answered settled, in the cursor it is given (after the commit)."""
+        if what == "person":
+            status, answer = _post(path, payload)
+            outcome, words = self._after_person(status, answer, extra)
+            wizard = self.env["datlay.connect.me.wizard"].browse(extra.get("wizard_id")).exists()
+            if wizard:
+                wizard.write({"step": "done", "outcome": outcome, "answer": words})
+            return outcome in ("linked", "waiting")
         if what == "renew":
             status, answer = _post(path, payload, RENEW_TIMEOUT)
             if answer.get("refusal") == "renew" and extra.get("pending"):
@@ -549,6 +582,86 @@ class DatlayConnector(models.Model):
         self.write({"last_answer": words or str(status)})
         return False
 
+    # ------------------------------------------------------------------ 618a3: a person connects themselves
+
+    @api.model
+    def _person_key_expiry(self, user):
+        """From 18: as long as the person's own groups let them keep a key they make (Odoo's rule), 90 days at most."""
+        if "expiration_date" not in self.env["res.users.apikeys"]._fields:
+            return False
+        days = max(user.all_group_ids.mapped("api_key_duration") or [0]) or 1.0
+        return fields.Datetime.now() + timedelta(days=min(days, PERSON_KEY_DAYS))
+
+    @api.model
+    def _connect_me(self, code, tenant, wizard_id=False):
+        """618a3 (329 D13): a key for the person signed in here, made as the person as Odoo's own "New API Key" makes it
+        (the wizard asks Odoo's identity check first), named "Datlay", recorded as the module's for that person and that
+        Datlay account, and posted with the code once this transaction commits: Datlay signs in with it at once."""
+        user = self.env.user
+        if not user.has_group("base.group_user"):
+            raise AccessError(_("Only an internal user connects themselves to Datlay."))
+        base_url = self._base_url()
+        expiry = self._person_key_expiry(user)
+        key = self.env["res.users.apikeys"]._generate("rpc", KEY_NAME, expiry or None)
+        row = self.env["res.users.apikeys"].sudo().search([("user_id", "=", user.id), ("name", "=", KEY_NAME)], order="id desc", limit=1)
+        self.env["datlay.connector.key"].sudo().create({"apikey_id": row.id, "user_id": user.id, "kind": "person", "tenant": tenant})
+        payload = {
+            "code": code,
+            "person": True,
+            "login": user.login,
+            "key": key,
+            "url": base_url,
+            "database": self.env.cr.dbname,
+            "uuid": self.env["ir.config_parameter"].sudo().get_str("database.uuid"),
+            "expires": expiry.isoformat() + "Z" if expiry else None,
+        }
+        self._get()._send_after_commit(
+            "/datlay/odoo/connect/register", payload, "person", {"key_id": row.id, "user_id": user.id, "tenant": tenant, "wizard_id": wizard_id}
+        )
+        return row.id
+
+    def _after_person(self, status, answer, extra):
+        """What Datlay answered a person's key: taken (linked, or waiting for Datlay's administrator), the person's
+        earlier keys for that Datlay account then deleted; refused, the key just made deleted; no answer, the key kept
+        (Datlay may hold it: connecting again replaces it)."""
+        words = answer.get("error") or ""
+        if status == 201:
+            earlier = self.env["datlay.connector.key"].sudo().search([
+                ("user_id", "=", extra["user_id"]),
+                ("kind", "=", "person"),
+                ("tenant", "=", extra["tenant"]),
+                ("apikey_id", "!=", extra["key_id"]),
+            ])
+            if earlier:
+                self._drop_keys(only=earlier.mapped("apikey_id").ids)
+            if answer.get("state") == "awaiting_approval":
+                return "waiting", _("Datlay took your key. Datlay's administrator approves it first: your login here is not your e-mail in Datlay.")
+            return "linked", _("Connected. Datlay acts as you here only on what you confirm in Datlay, and you can revoke it there at any time.")
+        if status == 0 or status >= 500:
+            return "unknown", _(
+                "Datlay's answer did not arrive (%s). Look at Profile, Connections in Datlay: if you are not connected there, "
+                "connect again with a new code."
+            ) % (words or status)
+        self._drop_keys(only=[extra["key_id"]])
+        return "refused", words or str(status)
+
+    @api.model
+    def datlay_revoke_key(self, key):
+        """329 D13 «With the module» (618a3): the key Datlay names deleted, if it is the calling user's own and this module
+        issued it. Datlay calls it with that same key when it revokes a person's link; no other key is ever deleted.
+        Returns how many it deleted, 0 or 1."""
+        if not isinstance(key, str) or len(key) <= INDEX_SIZE:
+            return 0
+        issued = set(self.env["datlay.connector.key"].sudo().search([("user_id", "=", self.env.uid)]).mapped("apikey_id").ids)
+        self.env.cr.execute(
+            "SELECT id, key FROM res_users_apikeys WHERE user_id = %s AND index = %s", [self.env.uid, key[:INDEX_SIZE]]
+        )
+        for key_id, hashed in self.env.cr.fetchall():
+            if key_id in issued and KEY_CRYPT_CONTEXT.verify(key, hashed):
+                self._drop_keys(only=[key_id])
+                return 1
+        return 0
+
     # ------------------------------------------------------------------ D9: who holds another key
 
     @api.model
@@ -580,7 +693,7 @@ class DatlayConnector(models.Model):
 
     @api.model
     def _uninstall_cleanup(self):
-        self._drop_keys(keep=[])
+        self._drop_keys(keep=[], kind=None)
         group = self.env.ref(READER_GROUP, raise_if_not_found=False)
         access = self.env["ir.access"].sudo().with_context(active_test=False)
         access.search([("name", "=like", RULE_PREFIX + "%"), ("group_id", "=", False)]).unlink()
