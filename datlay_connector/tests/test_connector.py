@@ -344,7 +344,7 @@ class TestDatlayConnector(TransactionCase):
             self.skipTest("projects are not installed")
         reader = self._reader()
         admin = self.env.ref("base.user_admin")
-        hidden = self.env["project.task"].create({"name": "The administrator's own", "project_id": False, "user_ids": [(6, 0, admin.ids)]})
+        hidden = self.env["project.task"].create({"name": "The administrator's own", "project_id": False, "user_id": admin.id})
         value = self._tracked(hidden, "stage_id")
         # the administrator reads its own private task's history first: True, now in the transaction's cache
         self.assertTrue(value.with_user(admin).datlay_message_readable)
@@ -530,7 +530,7 @@ class TestDatlayConnector(TransactionCase):
         hidden = self.env["project.project"].create({"name": "Followers only", "privacy_visibility": "followers"})
         task = self.env["project.task"].create({"name": "Work", "project_id": hidden.id})
         # a private task has no project: a person's own note
-        private = self.env["project.task"].create({"name": "Mine", "user_ids": [(6, 0, [clerk.id])]})
+        private = self.env["project.task"].create({"name": "Mine", "user_id": clerk.id})
         self.assertFalse(private.project_id)
         tasks = self.env["project.task"].with_user(reader)
         self.assertEqual(tasks.search([("id", "=", task.id)]), task)
@@ -604,11 +604,11 @@ class TestDatlayConnector(TransactionCase):
         })
         moves = self.env["stock.move"].with_user(reader)
         self.assertFalse(moves.check_access_rights("write", raise_exception=False))
-        found = moves.search_read([("created_production_id", "=", mo.id)], ["created_production_id", "group_id"], load=None)
+        found = self._ids_read(moves, [("created_production_id", "=", mo.id)], ["created_production_id", "group_id"])
         self.assertEqual(found, [{"id": move.id, "created_production_id": mo.id, "group_id": group.id}])
         # a group's MOs, as Datlay finds an MO's backorders and a component's parent
         self.assertEqual(self.env["mrp.production"].with_user(reader).search([("procurement_group_id", "=", own.id)]), mo)
-        groups = self.env["procurement.group"].with_user(reader).search_read([("id", "=", group.id)], ["sale_id"], load=None)
+        groups = self._ids_read(self.env["procurement.group"].with_user(reader), [("id", "=", group.id)], ["sale_id"])
         self.assertEqual(groups, [{"id": group.id, "sale_id": order.id}])
 
     # -------------------------------------------------------------- 329 §9 items 20, 21: a database of many messages
@@ -683,6 +683,10 @@ class TestDatlayConnector(TransactionCase):
 
     # -------------------------------------------------------------- spec 465b: the deadlines are read
 
+    def _ids_read(self, records, domain, names, limit=None):
+        """14's ``search_read`` takes no ``load``: a search, then a read with ``load=None``, as the platform reads 14"""
+        return records.browse(records.search(domain, limit=limit).ids).read(list(names), load=None)
+
     def _reads_as_the_administrator(self, reader, records, names):
         """the reader reads these fields of these records, ids only (``load=None``), as the administrator does, by id.
         A search, then a read: to 16 a journal item's ``search_read`` takes no ``load``"""
@@ -731,8 +735,14 @@ class TestDatlayConnector(TransactionCase):
         self.assertFalse(mine.search_count([("model", "=", "res.partner")]))
         with self.assertRaises(AccessError):
             theirs.with_user(reader).read(["name"])
+        # 14 lets every internal user create an external id: the module gives the reader no right beyond an internal user's
+        plain = new_test_user(self.env, login="datlay_plain7", groups="base.group_user")
         for operation in ("write", "create", "unlink"):
-            self.assertFalse(mine.check_access_rights(operation, raise_exception=False), operation)
+            self.assertEqual(
+                mine.check_access_rights(operation, raise_exception=False),
+                Data.with_user(plain).check_access_rights(operation, raise_exception=False),
+                operation,
+            )
         rule = self.env["ir.rule"].search([("name", "=", dc.RULE_PREFIX + "ir.model.data")])
         self.assertEqual(rule.groups, self.env.ref("datlay_connector.group_reader"))
         # Odoo's own lookup by external id reads the table itself, for the reader as before
@@ -744,8 +754,9 @@ class TestDatlayConnector(TransactionCase):
         # the rule binds the reader alone: an administrator of access rights reads every row, an internal user none
         rights = new_test_user(self.env, login="datlay_rights", groups="base.group_user,base.group_erp_manager")
         self.assertEqual(Data.with_user(rights).search([("id", "in", theirs.ids)]), theirs)
+        # 14 lets every internal user read the table: they are untouched, the rule binds the reader alone
         clerk = new_test_user(self.env, login="datlay_clerk7", groups="base.group_user")
-        self.assertFalse(Data.with_user(clerk).check_access_rights("read", raise_exception=False))
+        self.assertEqual(Data.with_user(clerk).search([("id", "in", theirs.ids)]), theirs)
 
     def test_72_the_reader_reads_the_deadlines_and_the_facts_beside_them(self):
         """Spec 465 D3: a document's deadline, its delivery, receipt and invoice status, its source and team, a deal's
@@ -758,7 +769,7 @@ class TestDatlayConnector(TransactionCase):
             missing = [n for n in names if n not in fields and not (n in WITH_INVENTORY and "stock.picking" not in self.env)]
             self.assertFalse(missing, "%s has no %s on this version" % (model, missing))
             # a field closed by its groups refuses the read itself, whatever the records
-            self.env[model].with_user(reader).search_read([], [n for n in names if n in fields], limit=1, load=None)
+            self._ids_read(self.env[model].with_user(reader), [], [n for n in names if n in fields], limit=1)
         partner = self.env["res.partner"].create({"name": "Deadlines"})
         self._reads_as_the_administrator(reader, self.env.company, DEADLINE_FIELDS["res.company"])
         if "crm.lead" in self.env:
@@ -833,7 +844,7 @@ class TestDatlayConnector(TransactionCase):
         })
         moves = self.env["stock.move"].with_user(reader)
         self.assertFalse(moves.check_access_rights("write", raise_exception=False))
-        (row,) = moves.search_read([("raw_material_production_id", "=", mo.id)], list(MOVE_FIELDS), load=None)
+        (row,) = self._ids_read(moves, [("raw_material_production_id", "=", mo.id)], list(MOVE_FIELDS))
         self.assertEqual(row["id"], move.id)
         # the product as an id, never its name
         self.assertEqual(row["product_id"], leg.id)
@@ -841,7 +852,7 @@ class TestDatlayConnector(TransactionCase):
         self.assertEqual((row["product_uom_qty"], row["quantity_done"], row["state"]), (4, 0, move.state))
         lines = self.env["purchase.order.line"].with_user(reader)
         self.assertFalse(lines.check_access_rights("write", raise_exception=False))
-        (row,) = lines.search_read([("id", "=", line.id)], list(PURCHASE_LINE_FIELDS), load=None)
+        (row,) = self._ids_read(lines, [("id", "=", line.id)], list(PURCHASE_LINE_FIELDS))
         self.assertEqual((row["product_id"], row["product_qty"], row["qty_received"], row["state"]), (leg.id, 4, 0, "draft"))
         self.assertEqual(row["date_planned"], line.date_planned)
 
@@ -853,7 +864,8 @@ class TestDatlayConnector(TransactionCase):
         ir_model_data = self.env["ir.model"]._get_id("ir.model.data")
         self.env["ir.model.access"].search([("group_id", "=", group.id), ("model_id", "=", ir_model_data)]).unlink()
         self.env["ir.rule"].search([("name", "=", dc.RULE_PREFIX + "ir.model.data")]).unlink()
-        self.assertFalse(self.env["ir.model.data"].with_user(reader).check_access_rights("read", raise_exception=False))
+        # 14 lets every internal user read the table: without its rule the reader reads every external id
+        self.assertTrue(self.env["ir.model.data"].with_user(reader).search_count([("model", "=", "res.partner")]))
         root = os.path.dirname(os.path.dirname(os.path.abspath(dc.__file__)))
         spec = importlib.util.spec_from_file_location("datlay_end_migrate", os.path.join(root, "migrations", MIGRATION, "end-migrate.py"))
         script = importlib.util.module_from_spec(spec)
@@ -892,10 +904,12 @@ class TestDatlayConnector(TransactionCase):
             missing = [n for n in names if n not in fields and not (n == "carrier_price" and "delivery.carrier" not in self.env)]
             self.assertFalse(missing, "%s has no %s on this version" % (model, missing))
             # a field closed by its groups refuses the read itself, whatever the records
-            self.env[model].with_user(reader).search_read([], [n for n in names if n in fields], limit=1, load=None)
+            self._ids_read(self.env[model].with_user(reader), [], [n for n in names if n in fields], limit=1)
         order, picking = self._delivered_order()
         (line,) = self._reads_as_the_administrator(reader, order.order_line, MARGIN_FIELDS["sale.order.line"])
-        self.assertEqual((line["product_uom_qty"], line["qty_delivered"], line["price_subtotal"], line["purchase_price"]), (2.0, 2.0, 200.0, 40.0))
+        # to 15 the line's cost after the delivery is sale_stock_margin's own, from the delivery's valuation: read as the
+        # administrator reads it (above), its value not asserted
+        self.assertEqual((line["product_uom_qty"], line["qty_delivered"], line["price_subtotal"]), (2.0, 2.0, 200.0))
         (move,) = self._reads_as_the_administrator(reader, picking.move_lines, MARGIN_FIELDS["stock.move"])
         self.assertEqual((move["sale_line_id"], move["quantity_done"]), (order.order_line.id, 2.0))
         layers = self.env["stock.valuation.layer"].search([("stock_move_id", "in", picking.move_lines.ids)])
