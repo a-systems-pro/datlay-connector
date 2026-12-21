@@ -20,7 +20,7 @@ POST = "odoo.addons.datlay_connector.models.datlay_connector._post"
 class TestConnectMe(TransactionCase):
     def setUp(self):
         super().setUp()
-        self.env["ir.config_parameter"].sudo().set_param("web.base.url", "https://odoo.example.com")
+        self.env["ir.config_parameter"].sudo().set_str("web.base.url", "https://odoo.example.com")
         self.clerk = new_test_user(self.env, login="olena@acme.example", email="olena@acme.example", groups="base.group_user")
         self.posts = []
         self.lookup = {"for": "person", "tenant": "Acme", "owner": "olena@acme.example", "person": "olena@acme.example", "system": "Acme Odoo"}

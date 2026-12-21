@@ -612,7 +612,7 @@ class DatlayConnector(models.Model):
             "key": key,
             "url": base_url,
             "database": self.env.cr.dbname,
-            "uuid": self.env["ir.config_parameter"].sudo().get_param("database.uuid"),
+            "uuid": self.env["ir.config_parameter"].sudo().get_str("database.uuid"),
             "expires": expiry.isoformat() + "Z" if expiry else None,
         }
         self._get()._send_after_commit(
