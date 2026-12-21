@@ -13,10 +13,19 @@ What it does in your Odoo, and nothing else:
   tickets and their history, and cannot create, change or delete them. It never reads a timesheet line, a private task
   or a person's own stage, nor the history of a document it cannot read. On Odoo Enterprise the reader takes one paid
   user.
+- **Connects each person who wants it, as themselves** ("Connect me to Datlay"). In Datlay, Profile > Connections,
+  a person connects this system with the Datlay button and gets a code, good once for 30 minutes. In Odoo, their own
+  Preferences > Account Security > Connect me to Datlay: the module shows which Datlay person the code links to (and
+  warns when it is not them), asks Odoo's identity check (the password, as for Odoo's own "New API Key"), then makes an
+  API key of theirs named "Datlay" and sends it to Datlay. Their AI then acts in Odoo as them, with their own rights,
+  only on what they confirm in Datlay. From Odoo 18 the key lives as long as Odoo lets them keep one they make (90 days
+  for an internal user). When Datlay revokes the link, it asks the module, with that key, to delete it; the module
+  deletes no other key.
 - **Calls one address only:** `https://connect.datlay.io`, certificates checked. There is no setting to change it.
 - **Renews the key in one click** (Settings > Datlay > Renew the key). The old key is deleted only once Datlay took
   the new one.
-- **Cleans up on uninstall:** the keys it issued are deleted and the reader it made is archived.
+- **Cleans up on uninstall:** the keys it issued (the company's and each person's) are deleted and the reader it made
+  is archived.
 
 It holds none of your data. The Datlay reader can still post a message, plan an activity or keep a to-do, as every
 internal Odoo user can; Datlay never does.

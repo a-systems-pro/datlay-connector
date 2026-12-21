@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- DT-618 618a3: "Connect me to Datlay", for any internal user, for themselves -->
+    <record id="view_datlay_connect_me_wizard_form" model="ir.ui.view">
+        <field name="name">datlay.connect.me.wizard.form</field>
+        <field name="model">datlay.connect.me.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Connect me to Datlay">
+                <field name="step" invisible="1"/>
+                <field name="not_me" invisible="1"/>
+                <field name="outcome" invisible="1"/>
+                <group invisible="step != 'code'">
+                    <div class="text-muted" colspan="2">
+                        In Datlay, open Profile, Connections, and connect this system with the Datlay button: it shows
+                        a code that is good once, for 30 minutes. Paste it here. Nothing is made in this Odoo before
+                        you see whose Datlay account it is.
+                    </div>
+                    <field name="code" required="step == 'code'"/>
+                </group>
+                <group invisible="step != 'confirm'">
+                    <div class="alert alert-info" role="alert" colspan="2" invisible="not_me">
+                        This connects you, as yourself, to <field name="person" class="fw-bold"/> in the Datlay account
+                        of <field name="tenant" class="fw-bold"/>. Your AI acts in this Odoo as you only on what you
+                        confirm in Datlay, with your own rights here.
+                    </div>
+                    <div class="alert alert-warning" role="alert" colspan="2" invisible="not not_me">
+                        This code was started by <field name="person" class="fw-bold"/> in the Datlay account of
+                        <field name="tenant" class="fw-bold"/>, not by you. Connect only a code you started yourself:
+                        whoever started it would act in this Odoo as you. Datlay's administrator approves such a
+                        connection first.
+                    </div>
+                    <div class="text-muted" colspan="2">
+                        Odoo asks your password first, then makes an API key of yours named "Datlay" and sends it to
+                        Datlay alone. You can revoke it in Datlay, or delete it here under API Keys, at any time.
+                    </div>
+                </group>
+                <group invisible="step != 'done'">
+                    <div class="alert alert-success" role="alert" colspan="2" invisible="outcome != 'linked'">
+                        <field name="answer" readonly="1" nolabel="1"/>
+                    </div>
+                    <div class="alert alert-info" role="alert" colspan="2" invisible="outcome not in ('waiting', 'sending')">
+                        <field name="answer" readonly="1" nolabel="1"/>
+                        <span invisible="outcome != 'sending'">Sent to Datlay. Its page on Profile, Connections shows the result.</span>
+                    </div>
+                    <div class="alert alert-warning" role="alert" colspan="2" invisible="outcome not in ('refused', 'unknown')">
+                        <field name="answer" readonly="1" nolabel="1"/>
+                    </div>
+                </group>
+                <footer>
+                    <button name="action_lookup" type="object" string="Check the code" class="btn-primary" invisible="step != 'code'"/>
+                    <button name="action_connect" type="object" string="Connect me" class="btn-primary" invisible="step != 'confirm'"/>
+                    <button name="action_back" type="object" string="Another code" invisible="step not in ('confirm', 'done') or outcome in ('linked', 'waiting')"/>
+                    <button special="cancel" string="Close"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_datlay_connect_me" model="ir.actions.act_window">
+        <field name="name">Connect me to Datlay</field>
+        <field name="res_model">datlay.connect.me.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="groups_id" eval="[Command.link(ref('base.group_user'))]"/>
+    </record>
+</odoo>
