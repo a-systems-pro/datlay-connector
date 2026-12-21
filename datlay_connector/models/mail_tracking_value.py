@@ -1,10 +1,10 @@
-"""329b review, spec 329 §9 item 20 (17.0): the Datlay reader reads a tracked value only through a message it may read,
+"""329b review, spec 329 §9 item 20 (18.0): the Datlay reader reads a tracked value only through a message it may read,
 and a message only through its document.
 
 Odoo lets an administrator alone read ``mail.tracking.value``: any other user meets a tracked value inside its message,
-and a message only where it reads the message's document (``mail.message._search`` and ``check_access_rule``). The
+and a message only where it reads the message's document (``mail.message._search`` and ``_check_access``). The
 Datlay reader is given ``mail.tracking.value`` itself (D5), so its rule has to say the same. Odoo 20 says it in the
-rule, ``("mail_message_id", "access", "read")``, which the module's 20.0 branch uses. A rule of 17 and 19 cannot: Odoo
+rule, ``("mail_message_id", "access", "read")``, which the module's 20.0 branch uses. A rule of 17, 18 and 19 cannot: Odoo
 evaluates a rule's domain as superuser, so a path through ``mail_message_id`` never meets the document's own rules, and
 the reader would read a private task's stage or a payroll entry's posting.
 
