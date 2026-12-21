@@ -1,4 +1,4 @@
-"""DT-618 618a3 (spec 329 D13, D14) on Odoo 17.0: "Connect me to Datlay". Any internal user links their own sign-in:
+"""DT-618 618a3 (spec 329 D13, D14) on Odoo 16.0: "Connect me to Datlay". Any internal user links their own sign-in:
 the code they started in Datlay first, the Datlay person shown (a warning when it is not them), a key of their own made
 as the user behind Odoo's identity check and posted with the code once the transaction commits; Datlay's answer kept
 or the key deleted; the company's connection and a person's keys never delete each other's; Datlay revokes a person's
@@ -108,7 +108,7 @@ class TestConnectMe(TransactionCase):
         self.assertEqual(payload["url"], "https://odoo.example.com")
         self.assertNotIn("renewSecret", payload)
         self.assertEqual((wizard.step, wizard.outcome), ("done", "linked"))
-        # Odoo 17 keeps no expiry on a key
+        # Odoo 16 keeps no expiry on a key
         self.assertIsNone(payload["expires"])
 
     def test_06_a_refused_key_is_deleted_and_the_words_shown(self):

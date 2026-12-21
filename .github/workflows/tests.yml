@@ -20,7 +20,7 @@ env:
   # spec 453: manufacturing, projects and timesheets (helpdesk is Enterprise, checked on its stand); spec 484: a line's
   # own cost and margin (sale_margin), a transfer's carrier price (delivery, stock_delivery); spec 481 P4: the batches
   # (stock_picking_batch, part of stock from 20)
-  WITH: sale_management,purchase,stock,crm,account,hr,mrp,sale_mrp,project,sale_timesheet,sale_margin,delivery,stock_delivery,stock_picking_batch
+  WITH: sale_management,purchase,stock,crm,account,hr,mrp,sale_mrp,project,sale_timesheet,sale_margin,delivery,stock_picking_batch
 
 jobs:
   odoo:

@@ -1,6 +1,6 @@
 # Datlay Connector
 
-Connects an Odoo database to [Datlay](https://datlay.com), by a-systems. Odoo 17.0, 19.0 and 20.0 (one branch each).
+Connects an Odoo database to [Datlay](https://datlay.com), by a-systems. Odoo 14.0 to 20.0 (one branch each).
 
 What it does in your Odoo, and nothing else:
 
@@ -37,7 +37,7 @@ Derived from Rteam's AI Analytic Assistant module (its API key issuing and its C
 Odoo lets only an administrator read tracked values (`mail.tracking.value`) as such; any other user sees them inside a
 message, and a message only of a document they can read. The reader is given tracked values to read, so its rule keeps
 them to the same: a value is read only through a message the reader may read. Odoo 20 can say that in a rule (the
-`access` condition). On 17 and 19 a rule is evaluated as superuser and cannot ask the document, so the rule names
+`access` condition). To 19 a rule is evaluated as superuser and cannot ask the document, so the rule names
 `datlay_message_readable`, a field that is never stored and is only searched with the reader's own rights, one SQL
 subquery per document model (`models/mail_tracking_value.py`): a private task's stage or a payroll entry's posting stays
 hidden, a lost deal's history is read, and nobody else's reads change.
@@ -46,17 +46,17 @@ hidden, a lost deal's history is read, and nobody else's reads change.
 
 `.github/workflows/tests.yml` installs the module beside Sales, Purchase, Inventory, CRM, Accounting, Manufacturing,
 Project and Timesheets on a fresh
-database and runs its tests; Datlay is a mock there. Locally: `odoo-skills/scripts/stand.sh test 19.0
+database and runs its tests; Datlay is a mock there. Locally: `odoo-skills/scripts/stand.sh test 16.0
 datlay_connector,sale_management,purchase,stock,crm,account . --tags /datlay_connector`.
 
 ## Releases
 
-Each release is a tag named by the manifest's version (`17.0.1.6.0`), signed with Datlay's release key, whose public
+Each release is a tag named by the manifest's version (`16.0.1.8.0`), signed with Datlay's release key, whose public
 half is `.github/allowed_signers`. On a signed tag CI builds the module's zip from the tag and puts it on the release
 with its SHA-256; a tag that is not signed by that key gets no release. Odoo checks no signature when it installs a
-module, so check the zip before you install it: `sha256sum datlay_connector-17.0.1.6.0.zip` gives the same value as
+module, so check the zip before you install it: `sha256sum datlay_connector-16.0.1.8.0.zip` gives the same value as
 the release. From a clone, `git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile=.github/allowed_signers tag -v
-17.0.1.6.0` checks the tag.
+16.0.1.8.0` checks the tag.
 
 The series branches take changes only through a pull request with CI green, and are never deleted or force-pushed.
 CI holds no secret and scans every push for one (`.github/workflows/secrets.yml`), and the module has no third-party
