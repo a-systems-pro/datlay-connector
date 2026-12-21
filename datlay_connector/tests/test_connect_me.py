@@ -1,11 +1,13 @@
-"""DT-618 618a3 (spec 329 D13, D14) on Odoo 17.0: "Connect me to Datlay". Any internal user links their own sign-in:
+"""DT-618 618a3 (spec 329 D13, D14) on Odoo 18.0: "Connect me to Datlay". Any internal user links their own sign-in:
 the code they started in Datlay first, the Datlay person shown (a warning when it is not them), a key of their own made
 as the user behind Odoo's identity check and posted with the code once the transaction commits; Datlay's answer kept
 or the key deleted; the company's connection and a person's keys never delete each other's; Datlay revokes a person's
 key with that key alone. Datlay is a mock: nothing calls connect.datlay.io."""
 
+from datetime import timedelta
 from unittest.mock import patch
 
+from odoo import fields
 from odoo.exceptions import AccessError, UserError
 from odoo.tests.common import TransactionCase, new_test_user, tagged
 
@@ -108,8 +110,10 @@ class TestConnectMe(TransactionCase):
         self.assertEqual(payload["url"], "https://odoo.example.com")
         self.assertNotIn("renewSecret", payload)
         self.assertEqual((wizard.step, wizard.outcome), ("done", "linked"))
-        # Odoo 17 keeps no expiry on a key
-        self.assertIsNone(payload["expires"])
+        # from 18: as long as an internal user may keep a key they make, 90 days
+        expiry = key.expiration_date
+        self.assertTrue(fields.Datetime.now() + timedelta(days=89) < expiry <= fields.Datetime.now() + timedelta(days=90))
+        self.assertTrue(payload["expires"].startswith(fields.Datetime.to_string(expiry).replace(" ", "T")))
 
     def test_06_a_refused_key_is_deleted_and_the_words_shown(self):
         self.register = (409, {"error": "Another person already signed in with that account.", "refusal": "held"})
@@ -157,7 +161,7 @@ class TestConnectMe(TransactionCase):
         # another user's call, a key the module did not issue, a wrong key: nothing deleted
         other = new_test_user(self.env, login="taras@acme.example", groups="base.group_user")
         self.assertEqual(connector.with_user(other).datlay_revoke_key(key), 0)
-        typed = self.env["res.users.apikeys"].with_user(self.clerk)._generate("rpc", "my script")
+        typed = self.env["res.users.apikeys"].with_user(self.clerk)._generate("rpc", "my script", fields.Datetime.now() + timedelta(days=30))
         self.assertEqual(connector.with_user(self.clerk).datlay_revoke_key(typed), 0)
         self.assertEqual(connector.with_user(self.clerk).datlay_revoke_key(key[:-1] + ("0" if key[-1] != "0" else "1")), 0)
         self.assertEqual(len(self._mine()), 1)

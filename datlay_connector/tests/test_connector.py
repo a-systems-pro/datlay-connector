@@ -1,4 +1,4 @@
-"""Spec 329 T-8 on Odoo 17.0: TC-329-01 (the reader made, the tenant seen before anything is made, uninstall cleans
+"""Spec 329 T-8 on Odoo 18.0: TC-329-01 (the reader made, the tenant seen before anything is made, uninstall cleans
 up), TC-329-02 (another tenant's code shows that tenant; no address but Datlay's), TC-329-08 (the reader's group
 cannot create, write or unlink a document, and reads the history of D5's documents only, never of a document it cannot
 read: 329 §9 item 20). Spec 453 T-5: tasks of every
@@ -66,7 +66,7 @@ MARGIN_FIELDS = {
     "stock.picking": ("carrier_price", "sale_id", "picking_type_code", "date_done"),
 }
 #: the version whose end migration gives an installed database the reader's new rights at its update
-MIGRATION = "17.0.1.4.0"
+MIGRATION = "18.0.1.4.0"
 
 #: spec 481 D40 (P4, the reader takes the warehouse): a transfer's lines as ids and quantities, a batch and its making,
 #: a transfer's batch and deadline, a purchase line's price and how it is received, a location's parent and place (to 18),
@@ -85,10 +85,10 @@ WAREHOUSE_FIELDS = {
 #: what a version may lack of WAREHOUSE_FIELDS: a purchase line's discount (before 17), a location's place (from 19)
 MAY_LACK = ("discount", "posx", "posy", "posz")
 #: the version whose end migration gives an installed database the warehouse (spec 481 P4)
-MIGRATION_P4 = "17.0.1.5.0"
+MIGRATION_P4 = "18.0.1.5.0"
 #: the version whose end migration keeps the reader's history to messages it may read (329 §9 item 20)
-MIGRATION_HISTORY = "17.0.1.6.0"
-#: status changes enough to pass Odoo 20's 10,000 messages (``MAX_SEARCH_LIMIT``, which 17 and 19 do not have)
+MIGRATION_HISTORY = "18.0.1.6.0"
+#: status changes enough to pass Odoo 20's 10,000 messages (``MAX_SEARCH_LIMIT``, which 17 to 19 do not have)
 MANY = 10_100
 
 
@@ -227,14 +227,14 @@ class TestDatlayConnector(TransactionCase):
         self._wizard("dedicated").action_connect()
         return self.env["res.users"].search([("login", "=", dc.READER_LOGIN)])
 
-    def test_10_the_reader_is_made_internal_in_its_group_alone_with_its_key(self):
+    def test_10_the_reader_is_made_internal_in_its_group_alone_with_a_key_of_90_days(self):
         reader = self._reader()
         self.assertTrue(reader)
         self.assertFalse(reader.share)
-        # on 17 groups_id holds the implied groups too: an internal user's own, and the reader's group, nothing more
+        # to 18 groups_id holds the implied groups too: an internal user's own, and the reader's group, nothing more
         user = self.env.ref("base.group_user")
         reader_group = self.env.ref("datlay_connector.group_reader")
-        # Odoo 17 puts a user of several companies in "multi-company" by itself; it gives no right on a document
+        # Odoo puts a user of several companies in "multi-company" by itself; it gives no right on a document
         multi = self.env.ref("base.group_multi_company")
         expected = user | user.trans_implied_ids | reader_group | reader_group.trans_implied_ids | multi
         extra = reader.groups_id - expected
@@ -242,6 +242,7 @@ class TestDatlayConnector(TransactionCase):
         self.assertEqual(reader.company_ids, self.env["res.company"].search([]))
         key = self.keys.search([("user_id", "=", reader.id), ("name", "=", dc.KEY_NAME)])
         self.assertEqual(len(key), 1)
+        self.assertTrue(key.expiration_date)
         (payload,) = self._sent("/datlay/odoo/connect/register")
         self.assertEqual((payload["login"], payload["reader"]), (dc.READER_LOGIN, "dedicated"))
         self.assertEqual(self.connector._get().reader_user_id, reader)
@@ -251,15 +252,15 @@ class TestDatlayConnector(TransactionCase):
         present = [m for m in DOCUMENTS + LINES if m in self.env]
         for model in present:
             records = self.env[model].with_user(reader)
-            self.assertTrue(records.check_access_rights("read", raise_exception=False), model)
+            self.assertTrue(records.has_access("read"), model)
             # project_todo (installed with project from 17) gives every internal user its own to-dos: a task's write
             # right is every internal user's, the reader's group adds none (test_15)
             if model in EVERY_USER_WRITES:
                 continue
             for operation in ("write", "create", "unlink"):
-                self.assertFalse(records.check_access_rights(operation, raise_exception=False), "%s %s" % (model, operation))
+                self.assertFalse(records.has_access(operation), "%s %s" % (model, operation))
         for model in ("mail.tracking.value", "res.users.apikeys", "ir.model.fields") + tuple(m for m in TABLES if m in self.env):
-            self.assertTrue(self.env[model].with_user(reader).check_access_rights("read", raise_exception=False), model)
+            self.assertTrue(self.env[model].with_user(reader).has_access("read"), model)
 
     def test_12_the_reader_reads_the_history_of_d5s_documents_only(self):
         reader = self._reader()
@@ -304,7 +305,7 @@ class TestDatlayConnector(TransactionCase):
         })
 
     def test_19_the_reader_reads_no_history_of_a_document_it_cannot_read(self):
-        """329b review, 329 §9 item 20 on 17.0: a tracked value is read through its message, and a message through its
+        """329b review, 329 §9 item 20 on 18.0: a tracked value is read through its message, and a message through its
         document (the reader's rule names ``datlay_message_readable``, as 20.0's names ``("mail_message_id", "access",
         "read")``): a private task's stage stays hidden, however it is asked"""
         if "project.task" not in self.env:
@@ -602,7 +603,7 @@ class TestDatlayConnector(TransactionCase):
             "created_production_id": mo.id,
         })
         moves = self.env["stock.move"].with_user(reader)
-        self.assertFalse(moves.check_access_rights("write", raise_exception=False))
+        self.assertFalse(moves.has_access("write"))
         found = moves.search_read([("created_production_id", "=", mo.id)], ["created_production_id", "group_id"], load=None)
         self.assertEqual(found, [{"id": move.id, "created_production_id": mo.id, "group_id": group.id}])
         # a group's MOs, as Datlay finds an MO's backorders and a component's parent
@@ -638,9 +639,9 @@ class TestDatlayConnector(TransactionCase):
         return self.env["mail.tracking.value"].browse(ids)
 
     def test_60_the_history_is_read_on_a_database_of_many_messages(self):
-        """20.0's test of a database past 10,000 messages, on 17: the reader's history rule asks each document model in
+        """20.0's test of a database past 10,000 messages, on 18: the reader's history rule asks each document model in
         SQL, so every search the platform sends reads the same rows on both of its scopes, all of them, and none of a
-        document the reader cannot read (17 has no limit of its own on a message search)"""
+        document the reader cannot read (18 has no limit of its own on a message search)"""
         if "sale.order" not in self.env or "project.task" not in self.env:
             self.skipTest("sales or projects are not installed")
         reader = self._reader()
@@ -703,12 +704,12 @@ class TestDatlayConnector(TransactionCase):
             # the module gives no write right: the reader's are an internal user's (Odoo lets every one add a source)
             for operation in ("write", "create", "unlink"):
                 self.assertEqual(
-                    self.env[model].with_user(reader).check_access_rights(operation, raise_exception=False),
-                    self.env[model].with_user(clerk).check_access_rights(operation, raise_exception=False),
+                    self.env[model].with_user(reader).has_access(operation),
+                    self.env[model].with_user(clerk).has_access(operation),
                     "%s %s" % (model, operation),
                 )
             if model != "utm.source":
-                self.assertFalse(self.env[model].with_user(reader).check_access_rights("write", raise_exception=False), model)
+                self.assertFalse(self.env[model].with_user(reader).has_access("write"), model)
 
     def test_71_the_reader_reads_the_external_ids_of_helpdesk_stages_only(self):
         """Spec 465 D8.2: Odoo's own Cancelled stage of helpdesk is known by its external id: the reader reads the
@@ -720,7 +721,7 @@ class TestDatlayConnector(TransactionCase):
         theirs = Data.search([("module", "=", "base"), ("name", "in", ("main_partner", "main_company", "group_user"))])
         self.assertEqual(len(theirs), 3)
         mine = Data.with_user(reader)
-        self.assertTrue(mine.check_access_rights("read", raise_exception=False))
+        self.assertTrue(mine.has_access("read"))
         rows = mine.search_read([("id", "in", (stage | theirs).ids)], ["module", "name", "model", "res_id"])
         self.assertEqual(rows, [{"id": stage.id, "module": "datlay_test", "name": "a_stage", "model": "helpdesk.stage", "res_id": 1}])
         self.assertEqual(set(mine.search([]).mapped("model")), {"helpdesk.stage"})
@@ -728,7 +729,7 @@ class TestDatlayConnector(TransactionCase):
         with self.assertRaises(AccessError):
             theirs.with_user(reader).read(["name"])
         for operation in ("write", "create", "unlink"):
-            self.assertFalse(mine.check_access_rights(operation, raise_exception=False), operation)
+            self.assertFalse(mine.has_access(operation), operation)
         rule = self.env["ir.rule"].search([("name", "=", dc.RULE_PREFIX + "ir.model.data")])
         self.assertEqual(rule.groups, self.env.ref("datlay_connector.group_reader"))
         # Odoo's own lookup by external id reads the table itself, for the reader as before
@@ -741,7 +742,7 @@ class TestDatlayConnector(TransactionCase):
         rights = new_test_user(self.env, login="datlay_rights", groups="base.group_user,base.group_erp_manager")
         self.assertEqual(Data.with_user(rights).search([("id", "in", theirs.ids)]), theirs)
         clerk = new_test_user(self.env, login="datlay_clerk7", groups="base.group_user")
-        self.assertFalse(Data.with_user(clerk).check_access_rights("read", raise_exception=False))
+        self.assertFalse(Data.with_user(clerk).has_access("read"))
 
     def test_72_the_reader_reads_the_deadlines_and_the_facts_beside_them(self):
         """Spec 465 D3: a document's deadline, its delivery, receipt and invoice status, its source and team, a deal's
@@ -828,7 +829,7 @@ class TestDatlayConnector(TransactionCase):
             "created_purchase_line_ids": [Command.set(line.ids)],
         })
         moves = self.env["stock.move"].with_user(reader)
-        self.assertFalse(moves.check_access_rights("write", raise_exception=False))
+        self.assertFalse(moves.has_access("write"))
         (row,) = moves.search_read([("raw_material_production_id", "=", mo.id)], list(MOVE_FIELDS), load=None)
         self.assertEqual(row["id"], move.id)
         # the product as an id, never its name
@@ -836,7 +837,7 @@ class TestDatlayConnector(TransactionCase):
         self.assertEqual((row["raw_material_production_id"], row["created_purchase_line_ids"]), (mo.id, line.ids))
         self.assertEqual((row["product_uom_qty"], row["quantity"], row["state"]), (4, 0, move.state))
         lines = self.env["purchase.order.line"].with_user(reader)
-        self.assertFalse(lines.check_access_rights("write", raise_exception=False))
+        self.assertFalse(lines.has_access("write"))
         (row,) = lines.search_read([("id", "=", line.id)], list(PURCHASE_LINE_FIELDS), load=None)
         self.assertEqual((row["product_id"], row["product_qty"], row["qty_received"], row["state"]), (leg.id, 4, 0, "draft"))
         self.assertEqual(row["date_planned"], line.date_planned)
@@ -849,20 +850,20 @@ class TestDatlayConnector(TransactionCase):
         ir_model_data = self.env["ir.model"]._get_id("ir.model.data")
         self.env["ir.model.access"].search([("group_id", "=", group.id), ("model_id", "=", ir_model_data)]).unlink()
         self.env["ir.rule"].search([("name", "=", dc.RULE_PREFIX + "ir.model.data")]).unlink()
-        self.assertFalse(self.env["ir.model.data"].with_user(reader).check_access_rights("read", raise_exception=False))
+        self.assertFalse(self.env["ir.model.data"].with_user(reader).has_access("read"))
         root = os.path.dirname(os.path.dirname(os.path.abspath(dc.__file__)))
         spec = importlib.util.spec_from_file_location("datlay_end_migrate", os.path.join(root, "migrations", MIGRATION, "end-migrate.py"))
         script = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(script)
-        script.migrate(self.env.cr, "17.0.1.2.0")
+        script.migrate(self.env.cr, "18.0.1.2.0")
         self.env.invalidate_all()
-        self.assertTrue(self.env["ir.model.data"].with_user(reader).check_access_rights("read", raise_exception=False))
+        self.assertTrue(self.env["ir.model.data"].with_user(reader).has_access("read"))
         self.assertTrue(self.env["ir.rule"].search([("name", "=", dc.RULE_PREFIX + "ir.model.data")]))
         self.assertFalse(self.env["ir.model.data"].with_user(reader).search_count([("model", "=", "res.partner")]))
 
     def _delivered_order(self):
         """an order of two storable goods valued at 40 each, delivered to its customer: its line, its move, its layer"""
-        product = self.env["product.product"].create({"name": "Margin goods", "type": "product", "standard_price": 40.0, "list_price": 100.0})
+        product = self.env["product.product"].create({"name": "Margin goods", "type": "consu", "is_storable": True, "standard_price": 40.0, "list_price": 100.0})
         stock = self.env["stock.warehouse"].search([("company_id", "=", self.env.company.id)], limit=1).lot_stock_id
         self.env["stock.quant"].with_context(inventory_mode=True).create({"product_id": product.id, "location_id": stock.id, "inventory_quantity": 5}).action_apply_inventory()
         order = self.env["sale.order"].create({
@@ -904,22 +905,22 @@ class TestDatlayConnector(TransactionCase):
         self.assertEqual(row["sale_id"], order.id)
 
     def test_81_an_update_gives_the_reader_the_layers_at_once(self):
-        """Spec 484a: the end migration of 17.0.1.4.0 gives a database updated to it the valuation layers at once"""
+        """Spec 484a: the end migration of 18.0.1.4.0 gives a database updated to it the valuation layers at once"""
         if "stock.valuation.layer" not in self.env:
             self.skipTest("inventory valuation is not installed")
         reader = self._reader()
         group = self.env.ref("datlay_connector.group_reader")
         layers = self.env["ir.model"]._get_id("stock.valuation.layer")
         self.env["ir.model.access"].search([("group_id", "=", group.id), ("model_id", "=", layers)]).unlink()
-        self.assertFalse(self.env["stock.valuation.layer"].with_user(reader).check_access_rights("read", raise_exception=False))
+        self.assertFalse(self.env["stock.valuation.layer"].with_user(reader).has_access("read"))
         root = os.path.dirname(os.path.dirname(os.path.abspath(dc.__file__)))
         spec = importlib.util.spec_from_file_location("datlay_end_migrate_484a", os.path.join(root, "migrations", MIGRATION, "end-migrate.py"))
         script = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(script)
-        script.migrate(self.env.cr, "17.0.1.3.0")
+        script.migrate(self.env.cr, "18.0.1.3.0")
         self.env.invalidate_all()
-        self.assertTrue(self.env["stock.valuation.layer"].with_user(reader).check_access_rights("read", raise_exception=False))
-        self.assertFalse(self.env["stock.valuation.layer"].with_user(reader).check_access_rights("write", raise_exception=False))
+        self.assertTrue(self.env["stock.valuation.layer"].with_user(reader).has_access("read"))
+        self.assertFalse(self.env["stock.valuation.layer"].with_user(reader).has_access("write"))
 
     # -------------------------------------------------------------- uninstall (TC-329-01)
 
@@ -974,7 +975,7 @@ class TestDatlayConnector(TransactionCase):
         """an order of two storable goods delivered from the stock, its transfer in a batch started then done (no batch
         where the database has none), each step's tracked values written as its own commit would write them (Odoo
         tracks no change of a record made in the same transaction)"""
-        product = self.env["product.product"].create({"name": "Warehouse goods", "type": "product", "list_price": 10.0})
+        product = self.env["product.product"].create({"name": "Warehouse goods", "type": "consu", "is_storable": True, "list_price": 10.0})
         stock = self.env["stock.warehouse"].search([("company_id", "=", self.env.company.id)], limit=1).lot_stock_id
         self.env["stock.quant"].with_context(inventory_mode=True).create({"product_id": product.id, "location_id": stock.id, "inventory_quantity": 5}).action_apply_inventory()
         order = self.env["sale.order"].create({
@@ -1063,15 +1064,15 @@ class TestDatlayConnector(TransactionCase):
         for rule in history:
             rule.domain_force = rule.domain_force.replace(", 'stock.picking.batch'", "")
         if "stock.picking.batch" in self.env:
-            self.assertFalse(self.env["stock.picking.batch"].with_user(reader).check_access_rights("read", raise_exception=False))
+            self.assertFalse(self.env["stock.picking.batch"].with_user(reader).has_access("read"))
         root = os.path.dirname(os.path.dirname(os.path.abspath(dc.__file__)))
         spec = importlib.util.spec_from_file_location("datlay_end_migrate_481p4", os.path.join(root, "migrations", MIGRATION_P4, "end-migrate.py"))
         script = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(script)
-        script.migrate(self.env.cr, "17.0.1.4.0")
+        script.migrate(self.env.cr, "18.0.1.4.0")
         self.env.invalidate_all()
         for model in models:
-            self.assertTrue(self.env[model].with_user(reader).check_access_rights("read", raise_exception=False), model)
+            self.assertTrue(self.env[model].with_user(reader).has_access("read"), model)
         for rule in history:
             self.assertIn("'stock.picking.batch'", rule.domain_force)
 
@@ -1083,7 +1084,7 @@ class TestDatlayConnector(TransactionCase):
         reader = self._reader()
         rule = self.env["ir.rule"].search([("name", "=", dc.RULE_PREFIX + "mail.tracking.value")])
         self.assertIn("datlay_message_readable", rule.domain_force)
-        # the rule as 17.0.1.5.0 left it
+        # the rule as 18.0.1.5.0 left it
         rule.domain_force = repr([("mail_message_id.model", "in", list(dc.HISTORY_OF)), ("field_id.name", "in", list(dc.STATUS_FIELDS))])
         value = self._tracked(self.env["project.task"].create({"name": "A person's own", "project_id": False}), "stage_id")
         Tracking = self.env["mail.tracking.value"].with_user(reader)
@@ -1092,7 +1093,7 @@ class TestDatlayConnector(TransactionCase):
         spec = importlib.util.spec_from_file_location("datlay_end_migrate_history", os.path.join(root, "migrations", MIGRATION_HISTORY, "end-migrate.py"))
         script = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(script)
-        script.migrate(self.env.cr, "17.0.1.5.0")
+        script.migrate(self.env.cr, "18.0.1.5.0")
         self.env.invalidate_all()
         self.assertIn("datlay_message_readable", rule.domain_force)
         self.assertFalse(Tracking.search([("id", "=", value.id)]))
