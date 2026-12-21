@@ -1,6 +1,6 @@
 # Datlay Connector
 
-Connects an Odoo database to [Datlay](https://datlay.com), by a-systems. Odoo 17.0, 19.0 and 20.0 (one branch each).
+Connects an Odoo database to [Datlay](https://datlay.com), by a-systems. Odoo 14.0 to 20.0 (one branch each).
 
 What it does in your Odoo, and nothing else:
 
@@ -37,7 +37,7 @@ Derived from Rteam's AI Analytic Assistant module (its API key issuing and its C
 Odoo lets only an administrator read tracked values (`mail.tracking.value`) as such; any other user sees them inside a
 message, and a message only of a document they can read. The reader is given tracked values to read, so its rule keeps
 them to the same: a value is read only through a message the reader may read. Odoo 20 can say that in a rule (the
-`access` condition). On 17 and 19 a rule is evaluated as superuser and cannot ask the document, so the rule names
+`access` condition). To 19 a rule is evaluated as superuser and cannot ask the document, so the rule names
 `datlay_message_readable`, a field that is never stored and is only searched with the reader's own rights, one SQL
 subquery per document model (`models/mail_tracking_value.py`): a private task's stage or a payroll entry's posting stays
 hidden, a lost deal's history is read, and nobody else's reads change.
