@@ -5,7 +5,7 @@
         "reads the documents and their history and cannot change them; and lets each "
         "user connect their own sign-in (Connect me to Datlay)."
     ),
-    "version": "20.0.1.4.0",
+    "version": "20.0.1.5.0",
     "category": "Productivity",
     "author": "Rteam",
     "maintainer": "Rteam",
