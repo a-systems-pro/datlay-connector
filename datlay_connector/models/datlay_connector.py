@@ -101,6 +101,11 @@ READ_MODELS = (
     # it, as every model of the list, and the daily sync reads it once the app is installed
     "stock.move.line",
     "stock.picking.batch",
+    # DT-620c: the reorder rules, their product, place, limits and whether the company keeps them (``trigger``, from 14),
+    # as ids and quantities. Odoo opens them to Inventory's, Purchase's and Sales' users only; the stock on hand
+    # (``stock.quant``) and a vendor's lead time (``product.supplierinfo``), read beside them, every internal user reads,
+    # so the module grants nothing for those
+    "stock.warehouse.orderpoint",
 )
 #: D7: the documents whose history is read, and their status fields (453: an MO's components readiness too)
 HISTORY_OF = (
