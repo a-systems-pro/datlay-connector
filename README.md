@@ -11,7 +11,7 @@ What it does in your Odoo, and nothing else:
   belongs to, and makes nothing before you say yes.
 - **Reads with one of two keys.** Your own administrator's API key named "Datlay" (it can do everything you can; Datlay
   reads only the documents and their history with it), or the **Datlay reader**: a user the module makes in a group of
-  its own that reads sales, purchases, transfers, invoices, payments, deals, tasks, manufacturing orders and helpdesk
+  its own that reads sales, purchases, transfers, reorder rules, invoices, payments, deals, tasks, manufacturing orders and helpdesk
   tickets and their history, and cannot create, change or delete them. It never reads a timesheet line, a private task
   or a person's own stage. On Odoo Enterprise the reader takes one paid user.
 - **Connects each person who wants it, as themselves** ("Connect me to Datlay"). In Datlay, Profile > Connections,
