@@ -88,6 +88,10 @@ MAY_LACK = ("discount", "posx", "posy", "posz")
 MIGRATION_P4 = "18.0.1.5.0"
 #: the version whose end migration keeps the reader's history to messages it may read (329 §9 item 20)
 MIGRATION_HISTORY = "18.0.1.6.0"
+#: DT-620c: a reorder rule as the stock pass reads it (``domains.ts``): ids and quantities, and whether the company keeps it
+ORDERPOINT_FIELDS = ("product_id", "location_id", "product_min_qty", "product_max_qty", "active", "trigger")
+#: the version whose end migration gives an installed database the reorder rules (DT-620c)
+MIGRATION_ORDERPOINT = "18.0.1.8.0"
 #: status changes enough to pass Odoo 20's 10,000 messages (``MAX_SEARCH_LIMIT``, which 17 to 19 do not have)
 MANY = 10_100
 
@@ -1097,3 +1101,56 @@ class TestDatlayConnector(TransactionCase):
         self.env.invalidate_all()
         self.assertIn("datlay_message_readable", rule.domain_force)
         self.assertFalse(Tracking.search([("id", "=", value.id)]))
+
+    def test_90_the_reader_reads_the_reorder_rules_the_stock_and_the_vendors_lead_times(self):
+        """DT-620c: a reorder rule's product, place, limits and trigger, the stock on hand by product and place, a
+        vendor's lead time: each as the administrator reads it. The module grants the reorder rules alone: Odoo opens them
+        to Inventory's, Purchase's and Sales' users only, the quants and the vendors' lines to every internal user"""
+        if "stock.warehouse.orderpoint" not in self.env or "product.supplierinfo" not in self.env:
+            self.skipTest("inventory is not installed")
+        reader = self._reader()
+        warehouse = self.env["stock.warehouse"].search([("company_id", "=", self.env.company.id)], limit=1)
+        stock = warehouse.lot_stock_id
+        product = self.env["product.product"].create({"name": "Reorder goods", "type": "consu", "is_storable": True})
+        self.env["stock.quant"].with_context(inventory_mode=True).create({"product_id": product.id, "location_id": stock.id, "inventory_quantity": 4}).action_apply_inventory()
+        rule = self.env["stock.warehouse.orderpoint"].create({
+            "product_id": product.id, "warehouse_id": warehouse.id, "location_id": stock.id, "product_min_qty": 5, "product_max_qty": 20,
+        })
+        (row,) = self._reads_as_the_administrator(reader, rule, ORDERPOINT_FIELDS)
+        self.assertEqual(
+            (row["product_id"], row["location_id"], row["product_min_qty"], row["product_max_qty"], row["trigger"]),
+            (product.id, stock.id, 5.0, 20.0, "auto"),
+        )
+        quants = self.env["stock.quant"].search([("product_id", "=", product.id), ("location_id", "=", stock.id)])
+        rows = self._reads_as_the_administrator(reader, quants, ("product_id", "location_id", "quantity", "reserved_quantity"))
+        self.assertEqual(sum(r["quantity"] for r in rows), 4.0)
+        # the vendor is ``name`` to 15 and ``partner_id`` from 16
+        vendor = "partner_id" if "partner_id" in self.env["product.supplierinfo"]._fields else "name"
+        info = self.env["product.supplierinfo"].create({
+            vendor: self.env["res.partner"].create({"name": "Reorder vendor"}).id, "product_tmpl_id": product.product_tmpl_id.id, "delay": 9,
+        })
+        (row,) = self._reads_as_the_administrator(reader, info, ("product_tmpl_id", "product_id", vendor, "delay", "sequence", "date_start", "date_end"))
+        self.assertEqual(row["delay"], 9)
+        group = self.env.ref("datlay_connector.group_reader")
+        granted = self.env["ir.model.access"].search([("group_id", "=", group.id)]).mapped("model_id.model")
+        self.assertIn("stock.warehouse.orderpoint", granted)
+        self.assertNotIn("stock.quant", granted)
+        self.assertNotIn("product.supplierinfo", granted)
+
+    def test_91_an_update_gives_the_reader_the_reorder_rules_at_once(self):
+        """DT-620c: the end migration of MIGRATION_ORDERPOINT gives a database updated to it the reorder rules at once
+        (Inventory loads after this base and mail module)"""
+        if "stock.warehouse.orderpoint" not in self.env:
+            self.skipTest("inventory is not installed")
+        reader = self._reader()
+        group = self.env.ref("datlay_connector.group_reader")
+        model_id = self.env["ir.model"]._get_id("stock.warehouse.orderpoint")
+        self.env["ir.model.access"].search([("group_id", "=", group.id), ("model_id", "=", model_id)]).unlink()
+        self.assertFalse(self.env["stock.warehouse.orderpoint"].with_user(reader).has_access("read"))
+        root = os.path.dirname(os.path.dirname(os.path.abspath(dc.__file__)))
+        spec = importlib.util.spec_from_file_location("datlay_end_migrate_620c", os.path.join(root, "migrations", MIGRATION_ORDERPOINT, "end-migrate.py"))
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        script.migrate(self.env.cr, "18.0.1.7.0")
+        self.env.invalidate_all()
+        self.assertTrue(self.env["stock.warehouse.orderpoint"].with_user(reader).has_access("read"))
